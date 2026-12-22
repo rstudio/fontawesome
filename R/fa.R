@@ -201,7 +201,7 @@ fa <- function(
   structure(
     svg, viewbox = viewbox,
     size = c(h = height, w = width),
-    class = c("fontawesome", "svg", class(svg))
+    class = c("fontawesome", class(svg))
   )
 }
 
