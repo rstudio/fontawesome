@@ -313,3 +313,77 @@ test_that("The `fa_metadata()` function returns a list of metadata elements", {
 
   expect_type(metadata, "list")
 })
+
+with_temp_svg_methods <- function(specs, code) {
+
+  prev <- lapply(specs, function(s) {
+    tbl <- get(".__S3MethodsTable__.", envir = s$envir)
+    m <- paste0(s$generic, ".svg")
+    had <- exists(m, envir = tbl, inherits = FALSE)
+    list(
+      tbl = tbl,
+      method = m,
+      exists = had,
+      fn = if (had) get(m, envir = tbl, inherits = FALSE)
+    )
+  })
+  on.exit({
+    for (p in prev) {
+      if (p$exists) {
+        assign(p$method, p$fn, envir = p$tbl)
+      } else if (exists(p$method, envir = p$tbl, inherits = FALSE)) {
+        rm(list = p$method, envir = p$tbl)
+      }
+    }
+  }, add = TRUE)
+
+  for (s in specs) {
+    registerS3method(s$generic, "svg", function(x, ...) x$width, envir = s$envir)
+  }
+
+  force(code)
+}
+
+test_that("`fa()` objects do not dispatch to external `svg` S3 methods", {
+
+  old_viewer <- options(
+    viewer = function(url) unlink(dirname(url), recursive = TRUE)
+  )
+  on.exit(options(old_viewer), add = TRUE)
+
+  specs <- list(
+    list(generic = "as.character", envir = baseenv()),
+    list(generic = "format", envir = baseenv())
+  )
+
+  with_temp_svg_methods(specs, {
+    icon <- fa(name = "r-project")
+
+    expect_false(inherits(icon, "svg"))
+    expect_match(as.character(icon), "^<svg.*</svg>$")
+    expect_match(format(icon), "^<svg.*</svg>$")
+    expect_match(
+      paste(capture.output(print(icon)), collapse = ""),
+      "^<svg.*</svg>$"
+    )
+  })
+})
+
+test_that("`fa()` objects do not dispatch to external `knit_print.svg`", {
+
+  skip_if_not_installed("knitr")
+
+  old_to <- knitr::opts_knit$get("rmarkdown.pandoc.to")
+  on.exit(knitr::opts_knit$set(rmarkdown.pandoc.to = old_to), add = TRUE)
+
+  specs <- list(
+    list(generic = "knit_print", envir = asNamespace("knitr"))
+  )
+
+  with_temp_svg_methods(specs, {
+    knitr::opts_knit$set(rmarkdown.pandoc.to = "html")
+    out <- knitr::knit_print(fa(name = "r-project"))
+    expect_s3_class(out, "knit_asis")
+    expect_match(as.character(out), "<svg.*</svg>")
+  })
+})
